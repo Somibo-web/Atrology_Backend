@@ -1,0 +1,182 @@
+from typing import Optional
+from pydantic import BaseModel
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from vedicastro import VedicAstro, horary_chart
+
+from zoneinfo import ZoneInfo
+from datetime import datetime
+
+app = FastAPI()
+
+# =====================================================
+# 🔑 TIMEZONE → OFFSET
+# =====================================================
+def timezone_to_offset(tz: str) -> str:
+    """
+    Converts timezone name (Asia/Kolkata) → offset (+05:30)
+    """
+    tzinfo = ZoneInfo(tz)
+    offset = datetime.now(tzinfo).utcoffset()
+
+    total_minutes = int(offset.total_seconds() // 60)
+    hours, minutes = divmod(abs(total_minutes), 60)
+    sign = "+" if total_minutes >= 0 else "-"
+
+    return f"{sign}{hours:02d}:{minutes:02d}"
+
+
+# =====================================================
+# MODELS
+# =====================================================
+class ChartInput(BaseModel):
+    year: int
+    month: int
+    day: int
+    hour: int
+    minute: int
+    second: int
+    utc: str
+    latitude: float
+    longitude: float
+    ayanamsa: str = "Lahiri"
+    house_system: str = "Equal"
+    return_style: Optional[str] = None
+
+
+class HoraryChartInput(BaseModel):
+    horary_number: int
+    year: int
+    month: int
+    day: int
+    hour: int
+    minute: int
+    second: int
+    utc: str
+    latitude: float
+    longitude: float
+    ayanamsa: str = "Krishnamurti"
+    house_system: str = "Placidus"
+    return_style: Optional[str] = None
+
+
+# =====================================================
+# CORS
+# =====================================================
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/")
+async def read_root():
+    return {
+        "message": "Welcome to VedicAstro FastAPI Service!",
+        "info": "Visit http://127.0.0.1:8088/docs"
+    }
+
+
+# =====================================================
+# NORMAL HOROSCOPE (UNCHANGED)
+# =====================================================
+@app.post("/get_all_horoscope_data")
+async def get_chart_data(input: ChartInput):
+
+    horoscope = VedicAstro.VedicHoroscopeData(
+        input.year, input.month, input.day,
+        input.hour, input.minute, input.second,
+        input.latitude, input.longitude,
+        input.utc,
+        input.ayanamsa,
+        input.house_system
+    )
+
+    chart = horoscope.generate_chart()
+
+    planets_data = horoscope.get_planets_data_from_chart(chart)
+    houses_data = horoscope.get_houses_data_from_chart(chart)
+
+    return {
+        "planets_data": [p._asdict() for p in planets_data],
+        "houses_data": [h._asdict() for h in houses_data],
+        "planet_significators": horoscope.get_planet_wise_significators(planets_data, houses_data),
+        "planetary_aspects": horoscope.get_planetary_aspects(chart),
+        "house_significators": horoscope.get_house_wise_significators(planets_data, houses_data),
+        "vimshottari_dasa_table": horoscope.compute_vimshottari_dasa(chart),
+        "consolidated_chart_data": horoscope.get_consolidated_chart_data(
+            planets_data=planets_data,
+            houses_data=houses_data,
+            return_style=input.return_style
+        )
+    }
+
+
+# =====================================================
+# 🪐 HORARY (FIXED — NO CRASH)
+# =====================================================
+@app.post("/get_all_horary_data")
+async def get_horary_data(input: HoraryChartInput):
+
+    # STEP 1: Convert timezone → offset
+    utc_offset = timezone_to_offset(input.utc)
+
+    # STEP 2: Find horary ascendant
+    result = horary_chart.find_exact_ascendant_time(
+        input.year,
+        input.month,
+        input.day,
+        utc_offset,
+        input.latitude,
+        input.longitude,
+        input.horary_number,
+        input.ayanamsa
+    )
+
+    # ✅ REQUIRED SAFETY CHECK
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="No matching ascendant time found for this horary number on this date."
+        )
+
+    matched_time, houses_chart, houses_data = result
+
+    # STEP 3: Generate chart (timezone must be string)
+    vhd_hora = VedicAstro.VedicHoroscopeData(
+        input.year,
+        input.month,
+        input.day,
+        matched_time.hour,
+        matched_time.minute,
+        matched_time.second,
+        utc_offset,
+        input.latitude,
+        input.longitude,
+        input.ayanamsa,
+        input.house_system
+    )
+
+    chart = vhd_hora.generate_chart()
+
+    planets_data = vhd_hora.get_planets_data_from_chart(
+        chart,
+        houses_chart
+    )
+
+    return {
+        "planets_data": [p._asdict() for p in planets_data],
+        "houses_data": [h._asdict() for h in houses_data],
+        "planet_significators": vhd_hora.get_planet_wise_significators(planets_data, houses_data),
+        "planetary_aspects": vhd_hora.get_planetary_aspects(chart),
+        "house_significators": vhd_hora.get_house_wise_significators(planets_data, houses_data),
+        "vimshottari_dasa_table": vhd_hora.compute_vimshottari_dasa(chart),
+        "consolidated_chart_data": vhd_hora.get_consolidated_chart_data(
+            planets_data=planets_data,
+            houses_data=houses_data,
+            return_style=input.return_style
+        )
+    }
