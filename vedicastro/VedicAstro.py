@@ -8,6 +8,17 @@ import collections
 import polars as pl
 from .utils import *
 
+def decdeg_to_dms(dec_deg):
+    deg = int(dec_deg)
+    min_float = (dec_deg - deg) * 60
+    minute = int(min_float)
+    second = round((min_float - minute) * 60)
+    return deg, minute, second
+
+
+def format_kp_degree(sign, signlon_dec):
+    d, m, s = decdeg_to_dms(signlon_dec)
+    return f"{sign} {d}° {m}′ {s}″"
 
 ## GLOBAL VARS
 RASHIS = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 
@@ -43,10 +54,10 @@ ASPECT_MAPPING = {  const.NO_ASPECT: "No Aspect", const.CONJUNCTION: "Conjunctio
                     }
 
 # Columns names for NamedTuple Collections / Final Output DataFrames
-HOUSES_TABLE_COLS = ["Object", "HouseNr","Rasi", "LonDecDeg", "SignLonDMS", "SignLonDecDeg", "DegSize",
+HOUSES_TABLE_COLS = ["Object", "HouseNr","Rasi", "LonDecDeg", "SignLonDMS", "SignLonDecDeg","Degree","DegSize",
                      "Nakshatra", "RasiLord", "NakshatraLord", "SubLord", "SubSubLord"]
 
-PLANETS_TABLE_COLS = ["Object", "Rasi", "isRetroGrade", "LonDecDeg", "SignLonDMS", "SignLonDecDeg", "LatDMS",
+PLANETS_TABLE_COLS = ["Object", "Rasi", "isRetroGrade", "LonDecDeg", "SignLonDMS", "SignLonDecDeg","Degree" ,"LatDMS",
                         "Nakshatra", "RasiLord", "NakshatraLord", "SubLord", "SubSubLord" ,"HouseNr"]
 
 
@@ -356,7 +367,7 @@ class VedicHoroscopeData:
 
             ## Append data to NamedTuple Collection
             planets_data.append(PlanetsData(planet_name, planet.sign, planet.isRetrograde(), round(planet.lon,3), 
-                                            planet_lon_deg, round(planet.signlon, 3), planet_lat_deg, planet_star, 
+                                            planet_lon_deg, round(planet.signlon, 3),format_kp_degree(planet.sign, planet.signlon), planet_lat_deg, planet_star, 
                                             planet_rasi_lord, planet_star_lord, planet_sub_lord, planet_ss_lord, planet_house))
         return planets_data
 
@@ -380,7 +391,7 @@ class VedicHoroscopeData:
 
 
             ## Append data to NamedTuple Collection
-            houses_data.append(HousesData(house_roman_nr, house_nr, house.sign, round(house.lon,3), house_lon_deg, round(house.signlon, 3), 
+            houses_data.append(HousesData(house_roman_nr, house_nr, house.sign, round(house.lon,3), house_lon_deg, round(house.signlon, 3),format_kp_degree(house.sign, house.signlon),
                             house_size, house_star, house_rasi_lord, house_star_lord, house_sub_lord, house_ss_lord)) 
         return houses_data
 
@@ -546,81 +557,91 @@ class VedicHoroscopeData:
             significators_data.append(SignificatorsData(house.Object, A, B, C, D))
 
         return significators_data
-        
+    
 
     def compute_vimshottari_dasa(self, chart: Chart):
         """Computes the Vimshottari Dasa for the chart"""
-        # Get the moon object from the chart
+        
         moon = chart.get(const.MOON)
-        moon_details = clean_select_objects_split_str(str(moon))
-
-        # Moon's Details
-        moon_rl_nl_sl = self.get_rl_nl_sl_data(deg = moon.lon)
-        moon_nakshatra = moon_rl_nl_sl["Nakshatra"]
+        moon_rl_nl_sl = self.get_rl_nl_sl_data(deg=moon.lon)
         moon_nakshatra_lord = moon_rl_nl_sl["NakshatraLord"]
-        moon_sign_lord = moon_rl_nl_sl["RasiLord"]
-        # moon_sub_lord = moon_rl_nl_sl["SubLord"]
-
-        # Helper function to format datetime objects to string
-        dt_tuple_str = lambda start_date: start_date.strftime("%d-%m-%Y")
-
-        # Define the sequence of the Dasa periods and their lengths
+        dt_tuple_str = lambda d: d.strftime("%d-%m-%Y")
         dasa_sequence = ['Ketu', 'Venus', 'Sun', 'Moon', 'Mars', 'Rahu', 'Jupiter', 'Saturn', 'Mercury']
-        dasa_lengths = [7, 20, 6, 10, 7, 18, 16, 19, 17]
-
-        # Find the starting point of the Dasa sequence
+        dasa_lengths  = [7, 20, 6, 10, 7, 18, 16, 19, 17]
         start_index = dasa_sequence.index(moon_nakshatra_lord)
 
-        # Reorder the Dasa sequence to start with the moon's Nakshatra Lord
+
         dasa_sequence = dasa_sequence[start_index:] + dasa_sequence[:start_index]
-        dasa_lengths = dasa_lengths[start_index:] + dasa_lengths[:start_index]
-        dasa_order = dict(zip(dasa_sequence, dasa_lengths))
-
-        # Compute the remaining portion of the starting Dasa
-        typical_nakshatra_arc = 800 #degree - mins
-        nakshatra_start = NAKSHATRAS.index(moon_nakshatra) * typical_nakshatra_arc
-        moon_lon_mins = round(moon.lon * 60, 2) # dms_to_mins(moon_lon_dms)
-        elapsed_moon_mins = moon_lon_mins - nakshatra_start
-        remaining_arc_mins = typical_nakshatra_arc - elapsed_moon_mins
-        starting_dasa_duration = dasa_order[moon_nakshatra_lord]
-        start_dasa_remaining_duration = (starting_dasa_duration/typical_nakshatra_arc) * remaining_arc_mins
-        start_dasa_elapsed_duration = starting_dasa_duration - start_dasa_remaining_duration
-
-        # Compute the start and end times of each Maha Dasa and Bhukti
-        vimshottari_dasa = {} # collections.OrderedDict()
+        dasa_lengths  = dasa_lengths[start_index:] + dasa_lengths[:start_index]
+        typical_nakshatra_arc = 800
+        NAKSHATRA_DEG = 13.3333333333
+        elapsed_deg  = moon.lon % NAKSHATRA_DEG
+        elapsed_mins = elapsed_deg * 60
+        
+        start_dasa_years = dasa_lengths[0]
+        elapsed_years = start_dasa_years * (elapsed_mins / typical_nakshatra_arc)
         chart_date = (self.year, self.month, self.day, self.hour, self.minute)
-        dasa_start_date = compute_new_date(start_date = chart_date, diff_value = start_dasa_elapsed_duration, direction = "backward")
-        for i in range(len(dasa_sequence)):
-            dasa = dasa_sequence[i]
+        dasa_start_date = compute_new_date(chart_date, elapsed_years, "backward")
+        vimshottari_dasa = {}
+        for i, dasa in enumerate(dasa_sequence):
             dasa_length = dasa_lengths[i]
-            dasa_end_date = compute_new_date(start_date = tuple(dasa_start_date.timetuple())[:5], diff_value = dasa_length, direction = "forward")
-            vimshottari_dasa[dasa] = {
-                'start': dt_tuple_str(dasa_start_date),
-                'end': dt_tuple_str(dasa_end_date),
-                'bhuktis': {}
-            }
-            bhukti_start_date = dasa_start_date
-
-            # Find the starting point of the Dasa sequence
-            start_index = dasa_sequence.index(dasa)
-            # Reorder the Bhukti sequence to start with the current main dasa
-            bhukti_sequence = dasa_sequence[start_index:] + dasa_sequence[:start_index]
-            bhukti_lengths = dasa_lengths[start_index:] + dasa_lengths[:start_index]
-
-            for j in range(len(bhukti_sequence)):
-                bhukti = bhukti_sequence[j]
-                bhukti_length = dasa_length * bhukti_lengths[j] / 120
-                bhukti_end_date = compute_new_date(
-                    start_date = tuple(bhukti_start_date.timetuple())[:5],
-                    diff_value = bhukti_length,
-                    direction = "forward"
+            dasa_end_date = compute_new_date(
+                tuple(dasa_start_date.timetuple())[:5],
+                dasa_length,
+                "forward"
                 )
-                vimshottari_dasa[dasa]['bhuktis'][bhukti] = {
-                    'start': dt_tuple_str(bhukti_start_date),
-                    'end': dt_tuple_str(bhukti_end_date)
+            vimshottari_dasa[dasa] = {
+                "start": dt_tuple_str(dasa_start_date),
+                "end": dt_tuple_str(dasa_end_date),
+                "bhuktis": {}
                 }
-                bhukti_start_date = bhukti_end_date
-
+            bhukti_start_date = dasa_start_date
+            bhukti_sequence = dasa_sequence[i:] + dasa_sequence[:i]
+            bhukti_lengths  = dasa_lengths[i:]  + dasa_lengths[:i]
+            
+            for j, bhukti in enumerate(bhukti_sequence):
+                bhukti_length = dasa_length * bhukti_lengths[j] / 120
+                vimshottari_dasa[dasa]["bhuktis"][bhukti] = {
+                    "start": dt_tuple_str(bhukti_start_date),
+                    "end": None,
+                    "antars": {}
+                    }
+                
+                antar_start_date = bhukti_start_date
+                antar_sequence = bhukti_sequence[j:] + bhukti_sequence[:j]
+                antar_lengths  = bhukti_lengths[j:]  + bhukti_lengths[:j]
+                
+                for k, antar in enumerate(antar_sequence):
+                    antar_length = bhukti_length * antar_lengths[k] / 120
+                    antar_end_date = compute_new_date(
+                        tuple(antar_start_date.timetuple())[:5],
+                        antar_length,
+                        "forward"
+                        )
+                    vimshottari_dasa[dasa]["bhuktis"][bhukti]["antars"][antar] = {
+                        "start": dt_tuple_str(antar_start_date),
+                        "end": dt_tuple_str(antar_end_date),
+                        "sookshmas": {}
+                        }
+                    
+                    sookshma_start_date = antar_start_date
+                    
+                    for m, sookshma in enumerate(dasa_sequence):
+                        sookshma_length = antar_length * dasa_lengths[m] / 120
+                        
+                        sookshma_end_date = compute_new_date(
+                            tuple(sookshma_start_date.timetuple())[:5],
+                            sookshma_length,
+                            "forward"
+                            )
+                        vimshottari_dasa[dasa]["bhuktis"][bhukti]["antars"][antar]["sookshmas"][sookshma] = {
+                            "start": dt_tuple_str(sookshma_start_date),
+                            "end": dt_tuple_str(sookshma_end_date)
+                            }
+                        sookshma_start_date = sookshma_end_date
+                    antar_start_date = antar_end_date
+                        
+                vimshottari_dasa[dasa]["bhuktis"][bhukti]["end"] = dt_tuple_str(antar_start_date)
+                bhukti_start_date = antar_start_date
             dasa_start_date = dasa_end_date
-
         return vimshottari_dasa

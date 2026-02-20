@@ -2,6 +2,7 @@ import pytz
 from timezonefinder import TimezoneFinder
 from datetime import datetime, date, timedelta
 from dateutil.relativedelta import relativedelta
+SIDEREAL_YEAR = 365.25636
 
 ## 
 def clean_select_objects_split_str(input_str):
@@ -132,13 +133,21 @@ def compute_new_date(start_date : tuple, diff_value : float, direction: str):
     """
     # Unpack start_date and diff_params
     year, month, day, hour, minute = start_date
-    years, months, days, hours, minutes = convert_years_ymdhm(diff_value)
 
-    # Create initial datetime object
-    initial_date = datetime(year, month, day, hour, minute)
+    minute_int = int(minute)
+    second_int = int(round((minute - minute_int) * 60))
 
-    # Compute relativedelta object
-    time_difference = relativedelta(years=years, months=months, days=days, hours=hours, minutes=minutes)
+    initial_date = datetime(
+        int(year),
+        int(month),
+        int(day),
+        int(hour),
+        minute_int,
+        second_int
+    )
+    SIDEREAL_YEAR = 365.25636
+    total_days = diff_value * SIDEREAL_YEAR
+    time_difference = timedelta(days=total_days)
 
     # Compute new date
     if direction == 'backward':
@@ -150,27 +159,34 @@ def compute_new_date(start_date : tuple, diff_value : float, direction: str):
 
     return new_date
 
-def get_utc_offset(timezone_loc, date: datetime):
+def get_utc_offset(timezone_loc : str, date: datetime):
     """
-    Safe UTC offset resolver
+    Returns the UTC offset as a timedelta for a given latitude, longitude, and date.
+    
+    Parameters:
+    - timezone_loc (str) : The timezone location to compute tz info (Eg: America/New_York)
+    - date (datetime): The date for which to find the UTC offset.
+    
+    Returns:
+    - timedelta: UTC offset as a timedelta object.
     """
-
-    # ✅ If offset already numeric (5.5)
-    if isinstance(timezone_loc, (int, float)):
-        seconds = timezone_loc * 3600
-        sign = "+" if seconds >= 0 else "-"
-        seconds = abs(seconds)
-        h = int(seconds // 3600)
-        m = int((seconds % 3600) // 60)
-        return f"{sign}{h:02d}:{m:02d}", timedelta(seconds=seconds)
-
-    # ✅ Normal timezone string
+    # Get the timezone object
     timezone = pytz.timezone(timezone_loc)
+
+    # Localize the date to the timezone
     localized_date = timezone.localize(date)
-    offset = localized_date.utcoffset().total_seconds()
 
-    h, rem = divmod(abs(offset), 3600)
-    m = rem // 60
-    sign = "+" if offset >= 0 else "-"
+    # Get the UTC offset in seconds
+    utc_offset_sec = localized_date.utcoffset().total_seconds()
+    hours, remainder = divmod(abs(utc_offset_sec), 3600)
+    minutes = remainder // 60
 
-    return f"{sign}{int(h):02d}:{int(m):02d}", timedelta(seconds=offset)
+    # Format the offset as a string
+    sign = "+" if utc_offset_sec >= 0 else "-"
+    utc_offset_str = f"{sign}{int(hours):02}:{int(minutes):02}"    
+
+    # Convert seconds to a timedelta
+    utc_offset = timedelta(seconds=utc_offset_sec)
+
+
+    return utc_offset_str, utc_offset
