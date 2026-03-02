@@ -9,6 +9,10 @@ from datetime import datetime
 
 app = FastAPI()
 
+from business_logic.business_plan_engine import (
+    get_current_md_antar,
+    generate_business_plan_from_dasha
+)
 # =====================================================
 # 🔑 TIMEZONE → OFFSET
 # =====================================================
@@ -26,6 +30,20 @@ def timezone_to_offset(tz: str) -> str:
     return f"{sign}{hours:02d}:{minutes:02d}"
 
 
+class ChartInput(BaseModel):
+    year: int
+    month: int
+    day: int
+    hour: int
+    minute: int
+    second: int
+    utc: str
+    latitude: float
+    longitude: float
+    ayanamsa: str = "Lahiri"
+    house_system: str = "Equal"
+    return_style: Optional[str] = None
+    target_date: Optional[str] = None   # NEW
 # =====================================================
 # MODELS
 # =====================================================
@@ -180,3 +198,38 @@ async def get_horary_data(input: HoraryChartInput):
             return_style=input.return_style
         )
     }
+
+# =====================================================
+# 🚀 BUSINESS PLAN API
+# =====================================================
+
+@app.post("/get_business_plan")
+async def get_business_plan(input: ChartInput):
+
+    horoscope = VedicAstro.VedicHoroscopeData(
+        input.year, input.month, input.day,
+        input.hour, input.minute, input.second,
+        input.latitude, input.longitude,
+        input.utc,
+        input.ayanamsa,
+        input.house_system
+    )
+
+    chart = horoscope.generate_chart()
+
+    # 1️⃣ Compute Dasha
+    dasa_data = horoscope.compute_vimshottari_dasa(chart)
+
+    # 2️⃣ Detect Current MD + Antar
+    current_dasha = get_current_md_antar(dasa_data)
+
+    if not current_dasha:
+        raise HTTPException(
+            status_code=404,
+            detail="No active dasha found."
+        )
+
+    # 3️⃣ Generate Business Plan
+    result = generate_business_plan_from_dasha(current_dasha)
+
+    return result
