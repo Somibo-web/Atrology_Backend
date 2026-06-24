@@ -1,93 +1,207 @@
 <p align="center">
-    <img src="https://raw.githubusercontent.com/diliprk/VedicAstro/main/VedicAstroLogo.png?raw=True" alt="Logo">
-    <p align="center">
-    <img src="https://img.shields.io/pypi/v/VedicAstro" alt="PyPi Latest Release"> <img src="https://img.shields.io/badge/python-3.11-limegreen" alt="Python Version"> <img src="https://img.shields.io/badge/License-MIT-blue" alt="License">
-    </p> 
+    <img src="VedicAstroLogo.png" alt="VedicAstro Logo" width="320">
 </p>
 
-<b>`VedicAstro`</b> is a python library built for the study, practise, research and application of traditional Vedic Astrology. The goal of this package is to generate chart and planetary position data for Vedic Astrology systems , particularly `Krishnamurthi Paddhati` (KP) system. This package, primarily uses the `sidereal` branch of the [flatlib](https://github.com/flatangle/flatlib/tree/sidereal) library to obtain data from the swiss ephemeris (`pyswisseph`)
+<h1 align="center">Astrology Backend (VedicAstro / KP)</h1>
 
-## Installation
-Create a virtual environment in this project directory and install the required packages:
+<p align="center">
+    <img src="https://img.shields.io/badge/python-3.11-limegreen" alt="Python Version">
+    <img src="https://img.shields.io/badge/framework-FastAPI-009688" alt="FastAPI">
+    <img src="https://img.shields.io/badge/License-MIT-blue" alt="License">
+</p>
 
-### From `PyPi`
-```bash
-pip install vedicastro
+A **FastAPI** backend for **Vedic Astrology**, focused on the **Krishnamurti Paddhati (KP)** system. It generates planetary positions, house data, KP significators, planetary aspects, the **Vimshottari Dasha** table, horary (Prasna) charts, and a **business-plan** recommendation derived from the current Dasha period.
+
+It is built on top of the [`flatlib`](https://github.com/diliprk/flatlib/tree/sidereal) (sidereal branch) and the Swiss Ephemeris ([`pyswisseph`](https://pypi.org/project/pyswisseph/)).
+
+---
+
+## Table of Contents
+- [Features](#features)
+- [Project Structure](#project-structure)
+- [Requirements](#requirements)
+- [Setup & Installation](#setup--installation)
+- [Running the API](#running-the-api)
+- [API Endpoints](#api-endpoints)
+- [Example Request](#example-request)
+- [How It Works](#how-it-works)
+- [Troubleshooting](#troubleshooting)
+
+---
+
+## Features
+- 🪐 **Full horoscope data** — planets, houses, KP sub-lords, significators, aspects.
+- ⏳ **Vimshottari Dasha** — full Maha/Antar dasha table.
+- ❓ **Horary (Prasna)** charts — KP horary number based ascendant computation.
+- 💼 **Business Plan engine** — generates business guidance from the current Maha Dasha + Antar Dasha.
+- 🌐 **REST API** with auto-generated interactive Swagger docs.
+
+---
+
+## Project Structure
 ```
-**NOTE**: `PyPI` no longer supports specifying external packages (eg:git repo URLs) in `install_requires` in the `setup.py` file. ([Read this](https://github.com/pypi/warehouse/issues/9404)) Packages specified in `dependency_links` will also not get automatically installed([Read this](https://setuptools.pypa.io/en/latest/deprecated/dependency_links.html)). To install the required package `flatlib` from the `sidereal` branch, run the following command, after completion of above `pip install VedicAstro` command:
-```bash
-pip install git+https://github.com/diliprk/flatlib.git@sidereal#egg=flatlib
+VedicAstro-main/
+├── VedicAstroAPI.py          # ⭐ Main FastAPI app (run this)
+├── requirements.txt          # Python dependencies
+├── setup.py                  # Package metadata
+├── vedicastro/               # Core astrology engine
+│   ├── VedicAstro.py         #   - VedicHoroscopeData class (charts, dasha, significators)
+│   ├── horary_chart.py       #   - Horary (Prasna) ascendant logic
+│   ├── utils.py
+│   └── data/                 #   - KP sub-lord division data
+├── business_logic/           # Business-plan recommendation engine
+│   ├── business_plan_engine.py
+│   └── md_ad_matrix.py
+├── Kp_Backend/               # Secondary/experimental backend (needs Swiss Ephemeris files)
+│   └── main.py
+├── StudyNotebooks/           # Jupyter notebooks explaining the concepts
+└── test_suite/               # Tests & verification notebooks
 ```
 
-### From local clone of Git Repo
-Clone the repo: 
-```bash
-https://github.com/diliprk/VedicAstro.git
-```
+---
 
-Create a python virtual environment using `venv`
-```bash
+## Requirements
+- **Python 3.11** (recommended — `flatlib`/`pyswisseph` are most stable here)
+- **Git** (needed to install `flatlib` from its Git branch)
+- A C build toolchain may be required by `pyswisseph` on some systems.
+
+---
+
+## Setup & Installation
+
+Open a terminal **in the project root** (the folder containing `VedicAstroAPI.py`).
+
+### Windows (PowerShell / CMD)
+```powershell
+# 1. Create a virtual environment
 python -m venv astrovenv
-source astrovenv/bin/activate
-pip install --upgrade  pip
+
+# 2. Activate it
+astrovenv\Scripts\activate
+
+# 3. Upgrade pip
+python -m pip install --upgrade pip
+
+# 4. Install dependencies (this also installs flatlib from Git)
 pip install -r requirements.txt
 ```
-In `Windows`: `source astrovenv/bin/activate` does not work, so you have to do `cd astrovenv\Scripts && activate` in command prompt, 
 
-Alternatively, you can also use `miniconda` as your virtual environment manager:
-
+### macOS / Linux
 ```bash
-conda create -n astrovenv python=3.11
-conda activate astrovenv
+python3 -m venv astrovenv
+source astrovenv/bin/activate
+pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-## Study and Reference
-The main class in this package is the `VedicHoroscopeData` class, which has the following methods:
+> **Note:** `requirements.txt` pulls `flatlib` from the `sidereal` branch:
+> `git+https://github.com/diliprk/flatlib.git@sidereal`
+> so Git must be installed and on your PATH.
 
- 1. `generate_chart` - Generates a `flatlib.Chart` object for the given time and location data
- 2. `get_planets_data_from_chart` - Generate the planets data table from a `flatlib.Chart` object
- 3. `get_houses_data_from_chart` -  Generates the houses data table from a `flatlib.Chart` object
- 4. `get_planet_wise_significators` - Generate the ABCD significators table for each planet
- 5. `get_house_wise_significators` - Generate the ABCD significators table for each house
- 6. `compute_vimshottari_dasa` - Computes the Vimshottari Dasa for the chart
- 7. `get_planetary_aspects` - Computes aspects (like `Trine`, `Sextile` , `Square` , `Conjunction` etc.) between planets. This method is more popular in Western Astrology systems
+---
 
-You can run the  below notebook, to get a handle of the above basic operations.<br>[![ipynb file](https://img.shields.io/badge/VedicAstroStudy-notebook-brightgreen?logo=jupyter)](https://github.com/diliprk/VedicAstro/blob/main/StudyNotebooks/VedicAstroStudy.ipynb)
+## Running the API
 
-### Horary (Prasna)
-A seperate functionality has been added for computing KP Horary (`Prasna`) Chart, as it requires a completely different set of datetime objects for the ascendant computation.
-You can invoke these functions `get_horary_ascendant_degree` and `find_exact_ascendant_time` in the `horary_chart.py` for preparing chart and tables for a KP Horary Question.<br>
-You can run the  below notebook, to get a handle of the basic operations for constructing a horary chart.<br>[![ipynb file](https://img.shields.io/badge/HoraryChartStudy-notebook-brightgreen?logo=jupyter)](https://github.com/diliprk/VedicAstro/blob/main/StudyNotebooks/HoraryChartStudy.ipynb)
-
-## API Development
-You can deploy this `VedicAstro` package using `FastAPI` on your local machine or remote server. Just run the below command from this directory where you have this `VedicAstroAPI.py` file
+With the virtual environment **activated**, from the project root run:
 
 ```bash
 uvicorn VedicAstroAPI:app --reload --port 8088
 ```
 
-Thereafter, you can test the API service at `http://127.0.0.1:8088/docs` in your browser
+Then open in your browser:
 
-## Front-End Companion Project
-If you are looking a front end project to visualize the results of the `VedicAstroAPI` call, please check out https://github.com/diliprk/AstroVue
+- **Interactive API docs (Swagger):** http://127.0.0.1:8088/docs
+- **Root / health check:** http://127.0.0.1:8088/
 
-## Dedicatations
-This package is a dedication to the following great personalities, following in their footsteps:
-- [Parasara MahaRishi](https://en.wikipedia.org/wiki/Parashara)
-- [K.S. Krishnamurti](http://kpastrologys.net/about-us/)
-- numerous great souls and teachers, who have shared this divine knowledge for free
+You should see:
+```json
+{ "message": "Welcome to VedicAstro FastAPI Service!", "info": "Visit http://127.0.0.1:8088/docs" }
+```
 
+---
 
-## Glossary
-| Term             | Definition                                                                                            |
-|------------------|-------------------------------------------------------------------------------------------------------|
-| Rasi             | Means one of the 12 signs of the zodiac, where each sign spans 30°, in the 360° sky                   |
-| Nakshatra        | Lunar mansion which typically spans 13.32° (or about 800` degree-mins).                               |
-| SubLord          | One of the 249 subdivisions of the KP Astrology system.                                               |
-| SubSubLord       | Further divisions of the sublord.                                                                     |
-| Vimshottari Dasha| [Vimshottari Dasha](https://en.wikipedia.org/wiki/Dasha_(astrology)) - A system of planetary periods. |
+## API Endpoints
 
+| Method | Path                       | Description                                                        |
+|--------|----------------------------|--------------------------------------------------------------------|
+| `GET`  | `/`                        | Welcome / health check.                                            |
+| `POST` | `/get_all_horoscope_data`  | Full natal chart: planets, houses, significators, aspects, dasha. |
+| `POST` | `/get_all_horary_data`     | KP Horary (Prasna) chart from a horary number.                    |
+| `POST` | `/get_business_plan`       | Business guidance from the current Maha + Antar Dasha.            |
 
-## Contributions
-This project is always on the lookout for aspiring students of astrology with programming skills to take this open source contribution further.
+### Request body — `/get_all_horoscope_data` and `/get_business_plan`
+```json
+{
+  "year": 1990,
+  "month": 8,
+  "day": 15,
+  "hour": 10,
+  "minute": 30,
+  "second": 0,
+  "utc": "Asia/Kolkata",
+  "latitude": 19.0760,
+  "longitude": 72.8777,
+  "ayanamsa": "Lahiri",
+  "house_system": "Equal"
+}
+```
+
+### Request body — `/get_all_horary_data`
+Same as above plus a `horary_number` (1–249), with KP defaults:
+```json
+{
+  "horary_number": 34,
+  "year": 2024,
+  "month": 6,
+  "day": 24,
+  "hour": 10,
+  "minute": 30,
+  "second": 0,
+  "utc": "Asia/Kolkata",
+  "latitude": 19.0760,
+  "longitude": 72.8777,
+  "ayanamsa": "Krishnamurti",
+  "house_system": "Placidus"
+}
+```
+
+---
+
+## Example Request
+
+Using `curl`:
+```bash
+curl -X POST http://127.0.0.1:8088/get_all_horoscope_data \
+  -H "Content-Type: application/json" \
+  -d '{"year":1990,"month":8,"day":15,"hour":10,"minute":30,"second":0,"utc":"Asia/Kolkata","latitude":19.0760,"longitude":72.8777,"ayanamsa":"Lahiri","house_system":"Equal"}'
+```
+
+The easiest way to test is the built-in Swagger UI at `/docs`, where you can fill in the form and click **Execute**.
+
+---
+
+## How It Works
+1. The request supplies **birth date/time, timezone, and location**.
+2. `VedicHoroscopeData` (in `vedicastro/VedicAstro.py`) builds a sidereal chart via `flatlib` + Swiss Ephemeris.
+3. From the chart it derives **planets, houses, KP significators, aspects, and the Vimshottari Dasha** table.
+4. For horary requests, `horary_chart.py` first finds the exact ascendant time matching the horary number.
+5. For `/get_business_plan`, `business_logic/` reads the **current Maha + Antar Dasha** and maps it to business recommendations.
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---------|-----|
+| `pip install` fails on `flatlib` | Ensure **Git** is installed and on PATH. |
+| `pyswisseph` build error | Use **Python 3.11**; install build tools (Windows: "Build Tools for Visual Studio"). |
+| `uvicorn: command not found` | The virtual environment isn't activated, or deps aren't installed. |
+| Port `8088` already in use | Run with a different port: `--port 8000`. |
+| Horary returns `404` | No ascendant time matched that horary number on that date — try another date/number. |
+
+---
+
+## License
+MIT — see project metadata in `setup.py`.
+
+This project builds on the open-source [VedicAstro](https://github.com/diliprk/VedicAstro) library. Dedicated to Parasara MahaRishi, K.S. Krishnamurti, and the teachers who shared this knowledge freely.
