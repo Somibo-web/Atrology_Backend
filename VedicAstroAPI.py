@@ -101,6 +101,26 @@ async def read_root():
 # =====================================================
 # NORMAL HOROSCOPE (UNCHANGED)
 # =====================================================
+# 9-graha system only — spec v3.1 §3 (Uranus/Neptune/Pluto excluded)
+KP_9_GRAHAS = {'Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn', 'Rahu', 'Ketu', 'Asc'}
+
+def filter_kp_planets(planets_data):
+    """Keep only the 9 KP grahas + Asc; strip outer planets."""
+    return [p for p in planets_data if p.Object in KP_9_GRAHAS]
+
+def compute_moon_paksha(planets_data) -> str:
+    """
+    Waxing (Shukla Paksha) when Moon is 0-180° ahead of Sun by absolute longitude.
+    Returns 'waxing' or 'waning'.
+    """
+    sun  = next((p for p in planets_data if p.Object == 'Sun'),  None)
+    moon = next((p for p in planets_data if p.Object == 'Moon'), None)
+    if sun is None or moon is None:
+        return 'unknown'
+    diff = (moon.LonDecDeg - sun.LonDecDeg) % 360
+    return 'waxing' if diff <= 180 else 'waning'
+
+
 @app.post("/get_all_horoscope_data")
 async def get_chart_data(input: ChartInput):
 
@@ -115,12 +135,15 @@ async def get_chart_data(input: ChartInput):
 
     chart = horoscope.generate_chart()
 
-    planets_data = horoscope.get_planets_data_from_chart(chart)
-    houses_data = horoscope.get_houses_data_from_chart(chart)
+    all_planets_data = horoscope.get_planets_data_from_chart(chart)
+    planets_data     = filter_kp_planets(all_planets_data)   # 9-graha only
+    houses_data      = horoscope.get_houses_data_from_chart(chart)
+    moon_paksha      = compute_moon_paksha(all_planets_data)
 
     return {
         "planets_data": [p._asdict() for p in planets_data],
         "houses_data": [h._asdict() for h in houses_data],
+        "moon_paksha": moon_paksha,
         "planet_significators": horoscope.get_planet_wise_significators(planets_data, houses_data),
         "planetary_aspects": horoscope.get_planetary_aspects(chart),
         "house_significators": horoscope.get_house_wise_significators(planets_data, houses_data),
