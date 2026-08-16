@@ -157,6 +157,54 @@ async def get_chart_data(input: ChartInput):
 
 
 # =====================================================
+# TRANSITS — spec v4.2 §2.3
+# =====================================================
+# Transits are the real-time positions of the nine grahas at the moment a
+# report is generated. §2.3 is explicit that they "do not independently drive
+# recommendations" — they are an overlay that amplifies or dampens verdicts the
+# dasha framework has already produced.
+#
+# This returns POSITIONS ONLY. The aspect arithmetic and the +1 / -1 / +0.5
+# scoring live in PL/pgSQL beside every other scoring rule, so that changing a
+# score stays a migration rather than an edit in a second language.
+#
+# Same 9-graha filter as the natal chart: whatever the ephemeris offers, a KP
+# reading has nine grahas, and the two must not disagree about which.
+@app.post("/get_transit_data")
+async def get_transit_data(input: ChartInput):
+
+    horoscope = VedicAstro.VedicHoroscopeData(
+        input.year, input.month, input.day,
+        input.hour, input.minute, input.second,
+        input.latitude, input.longitude,
+        input.utc,
+        input.ayanamsa,
+        input.house_system
+    )
+
+    chart = horoscope.generate_chart()
+    transits = filter_kp_planets(horoscope.get_planets_data_from_chart(chart))
+
+    return {
+        "timestamp": f"{input.year:04d}-{input.month:02d}-{input.day:02d}"
+                     f"T{input.hour:02d}:{input.minute:02d}:{input.second:02d}",
+        "transits": [
+            {
+                "object":        p.Object,
+                "longitude":     round(p.LonDecDeg, 4),
+                "rasi":          p.Rasi,
+                "nakshatra":     p.Nakshatra,
+                "star_lord":     p.NakshatraLord,
+                "sub_lord":      p.SubLord,
+                "is_retrograde": bool(p.isRetroGrade),
+            }
+            for p in transits
+            if p.Object != "Asc"   # the ascendant is a point of the place, not a transit
+        ],
+    }
+
+
+# =====================================================
 # 🪐 HORARY (FIXED — NO CRASH)
 # =====================================================
 @app.post("/get_all_horary_data")
