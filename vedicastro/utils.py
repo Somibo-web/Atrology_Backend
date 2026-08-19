@@ -137,14 +137,25 @@ def compute_new_date(start_date : tuple, diff_value : float, direction: str):
     minute_int = int(minute)
     second_int = int(round((minute - minute_int) * 60))
 
+    # Add the seconds as a timedelta rather than passing them to the datetime
+    # constructor.
+    #
+    # `round()` returns 60 whenever the fractional minute is >= 0.9917, and
+    # datetime() rejects a second of 60 outright — "second must be in 0..59".
+    # That was unreachable while callers only ever passed whole minutes; it
+    # became reachable the moment the dasha chain started carrying its seconds
+    # through this argument, and every chart 500'd on the first sub-period
+    # that landed near a minute boundary.
+    #
+    # A timedelta rolls 60 into the next minute, and the hour and the day after
+    # it, which is what the arithmetic meant in the first place.
     initial_date = datetime(
         int(year),
         int(month),
         int(day),
         int(hour),
-        minute_int,
-        second_int
-    )
+        minute_int
+    ) + timedelta(seconds=second_int)
     SIDEREAL_YEAR = 365.25636
     total_days = diff_value * SIDEREAL_YEAR
     time_difference = timedelta(days=total_days)

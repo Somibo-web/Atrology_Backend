@@ -120,8 +120,42 @@ def test_the_old_behaviour_would_fail_this():
         f'got {wrong_starts} — the reproduction no longer matches the bug')
 
 
+def test_compute_new_date_survives_a_rounded_up_second():
+    """
+    A fractional minute of >= 0.9917 makes round((minute - int(minute)) * 60)
+    return 60, and datetime() rejects a second of 60 — "second must be in
+    0..59".
+
+    That was unreachable while callers passed whole minutes. It became
+    reachable the instant the dasha chain started carrying its seconds through
+    that argument, and every chart 500'd.
+
+    This imports the REAL compute_new_date rather than reimplementing it. The
+    drift measurement that preceded this change used a local reimplementation
+    built on a timedelta, which is precisely why it did not catch this: the
+    copy was correct and the original was not. A test of a copy tests the copy.
+    """
+    try:
+        from vedicastro.utils import compute_new_date
+    except ImportError:                       # pytz/timezonefinder absent
+        print('  (skipped — vedicastro.utils not importable here)')
+        return
+
+    for minute in (30.999, 59.999, 0.9999, 59.9917):
+        d = compute_new_date((1990, 7, 7, 10, minute), 0.01, 'forward')
+        assert d is not None, f'compute_new_date failed on minute={minute}'
+
+    # ...and the rollover lands on the right instant, not merely without error.
+    exact = compute_new_date((1990, 7, 7, 10, 30.0), 0.0, 'forward')
+    rolled = compute_new_date((1990, 7, 7, 10, 30.999), 0.0, 'forward')
+    assert (rolled - exact).total_seconds() == 60, (
+        f'a second that rounds to 60 must roll into the next minute, '
+        f'got {(rolled - exact).total_seconds()}s')
+
+
 if __name__ == '__main__':
     test_every_level_starts_with_its_parent()
     test_each_lord_appears_once_with_its_own_years()
     test_the_old_behaviour_would_fail_this()
+    test_compute_new_date_survives_a_rounded_up_second()
     print('all vimshottari nesting checks passed')
