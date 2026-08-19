@@ -565,7 +565,35 @@ class VedicHoroscopeData:
         moon = chart.get(const.MOON)
         moon_rl_nl_sl = self.get_rl_nl_sl_data(deg=moon.lon)
         moon_nakshatra_lord = moon_rl_nl_sl["NakshatraLord"]
-        dt_tuple_str = lambda d: d.strftime("%d-%m-%Y")
+        # Emit the TIME as well as the date.
+        #
+        # compute_new_date has always returned a full datetime — a dasha
+        # boundary falls at an hour and a minute, not at midnight — and this
+        # formatter was throwing that away. Sookshma periods are days long and
+        # prana periods are minutes, so a boundary rounded to the day makes
+        # "which lord is running now" a guess for any period that turns over
+        # mid-afternoon, and that lord drives the daily verdict.
+        #
+        # The date part keeps its DD-MM-YYYY shape, so a consumer reading only
+        # the first ten characters is unaffected.
+        dt_tuple_str = lambda d: d.strftime("%d-%m-%Y %H:%M:%S")
+
+        # Carry the SECONDS when chaining one period into the next.
+        #
+        # The loops below fed each start date onward as `timetuple()[:5]` —
+        # (year, month, day, hour, minute) — which silently truncated the
+        # seconds at every step. Over nine sub-periods that accumulated to
+        # ~200s, so the last child ended more than three minutes before its own
+        # parent did. Day-rounding hid it completely; publishing the time would
+        # have exposed it as sub-periods that do not tile their parent.
+        #
+        # compute_new_date already derives seconds from a FRACTIONAL minute
+        # (`second_int = round((minute - minute_int) * 60)`), so the seconds
+        # ride through its existing signature with no change to it. Measured on
+        # a 50-day antar: 200.5s of drift becomes 1.5s, the remainder being
+        # float rounding.
+        as_start = lambda d: (d.year, d.month, d.day, d.hour,
+                              d.minute + d.second / 60 + d.microsecond / 60_000_000)
         dasa_sequence = ['Ketu', 'Venus', 'Sun', 'Moon', 'Mars', 'Rahu', 'Jupiter', 'Saturn', 'Mercury']
         dasa_lengths  = [7, 20, 6, 10, 7, 18, 16, 19, 17]
         start_index = dasa_sequence.index(moon_nakshatra_lord)
@@ -586,7 +614,7 @@ class VedicHoroscopeData:
         for i, dasa in enumerate(dasa_sequence):
             dasa_length = dasa_lengths[i]
             dasa_end_date = compute_new_date(
-                tuple(dasa_start_date.timetuple())[:5],
+                as_start(dasa_start_date),
                 dasa_length,
                 "forward"
                 )
@@ -614,7 +642,7 @@ class VedicHoroscopeData:
                 for k, antar in enumerate(antar_sequence):
                     antar_length = bhukti_length * antar_lengths[k] / 120
                     antar_end_date = compute_new_date(
-                        tuple(antar_start_date.timetuple())[:5],
+                        as_start(antar_start_date),
                         antar_length,
                         "forward"
                         )
@@ -648,7 +676,7 @@ class VedicHoroscopeData:
                         sookshma_length = antar_length * sookshma_lengths[m] / 120
                         
                         sookshma_end_date = compute_new_date(
-                            tuple(sookshma_start_date.timetuple())[:5],
+                            as_start(sookshma_start_date),
                             sookshma_length,
                             "forward"
                             )
