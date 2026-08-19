@@ -625,9 +625,27 @@ class VedicHoroscopeData:
                         }
                     
                     sookshma_start_date = antar_start_date
-                    
-                    for m, sookshma in enumerate(dasa_sequence):
-                        sookshma_length = antar_length * dasa_lengths[m] / 120
+
+                    # Rotate to start at the ANTAR's own lord, exactly as the
+                    # three levels above rotate to their own parent.
+                    #
+                    # This loop iterated `dasa_sequence` — the birth-rotated
+                    # order, fixed for the whole chart — so every sookshma run
+                    # in every antar began with the native's Moon-nakshatra
+                    # lord instead of the antar lord. 648 of 729 runs in a
+                    # chart started on the wrong planet; the 81 that looked
+                    # right were the antars whose lord happened to BE the birth
+                    # star lord.
+                    #
+                    # Each planet still received its own share of the years, so
+                    # the durations were right and only the order was wrong —
+                    # which is why the totals always reconciled and nothing
+                    # downstream complained.
+                    sookshma_sequence = antar_sequence[k:] + antar_sequence[:k]
+                    sookshma_lengths  = antar_lengths[k:]  + antar_lengths[:k]
+
+                    for m, sookshma in enumerate(sookshma_sequence):
+                        sookshma_length = antar_length * sookshma_lengths[m] / 120
                         
                         sookshma_end_date = compute_new_date(
                             tuple(sookshma_start_date.timetuple())[:5],
