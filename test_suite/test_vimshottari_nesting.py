@@ -135,10 +135,19 @@ def test_compute_new_date_survives_a_rounded_up_second():
     built on a timedelta, which is precisely why it did not catch this: the
     copy was correct and the original was not. A test of a copy tests the copy.
     """
+    import os, sys
+    # Running this file directly puts test_suite/ on sys.path, not the package
+    # root, so `vedicastro` is invisible and the import below would "skip" on a
+    # machine that can perfectly well run it — a test that quietly tests
+    # nothing. Put the repo root on the path first.
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+
     try:
         from vedicastro.utils import compute_new_date
-    except ImportError:                       # pytz/timezonefinder absent
-        print('  (skipped — vedicastro.utils not importable here)')
+    except ImportError as exc:                # pytz/timezonefinder genuinely absent
+        print(f'  (skipped — {exc}; run this where the dependencies are installed)')
         return
 
     for minute in (30.999, 59.999, 0.9999, 59.9917):
