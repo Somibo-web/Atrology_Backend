@@ -197,6 +197,12 @@ async def get_transit_data(input: ChartInput):
                 "star_lord":     p.NakshatraLord,
                 "sub_lord":      p.SubLord,
                 "is_retrograde": bool(p.isRetroGrade),
+                # Degrees per day, signed. Negative IS retrograde -- the flag above
+                # is `speed < 0`, so the two can never disagree. Supplied because
+                # applying/separating needs the magnitude, not just the sign: an
+                # aspect closes or opens according to the RELATIVE speed of the two
+                # bodies, which the sign alone cannot tell you.
+                "speed":         p.LonSpeed,
             }
             for p in transits
             if p.Object != "Asc"   # the ascendant is a point of the place, not a transit

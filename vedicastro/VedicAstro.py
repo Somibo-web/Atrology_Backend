@@ -58,7 +58,22 @@ HOUSES_TABLE_COLS = ["Object", "HouseNr","Rasi", "LonDecDeg", "SignLonDMS", "Sig
                      "Nakshatra", "RasiLord", "NakshatraLord", "SubLord", "SubSubLord"]
 
 PLANETS_TABLE_COLS = ["Object", "Rasi", "isRetroGrade", "LonDecDeg", "SignLonDMS", "SignLonDecDeg","Degree" ,"LatDMS",
-                        "Nakshatra", "RasiLord", "NakshatraLord", "SubLord", "SubSubLord" ,"HouseNr"]
+                        "Nakshatra", "RasiLord", "NakshatraLord", "SubLord", "SubSubLord" ,"HouseNr",
+                        # Daily motion in longitude, degrees/day. Signed: negative is
+                        # retrograde. flatlib computes it for every body and
+                        # `isRetrograde()` is literally `lonspeed < 0` -- so the sign was
+                        # already reaching us while the MAGNITUDE was thrown away.
+                        #
+                        # The magnitude is what applying/separating needs. An aspect is
+                        # APPLYING when the separation is closing, which depends on the
+                        # RELATIVE speed of the two bodies, not on which side of exact
+                        # they sit. Without this, "applying" can only be guessed from the
+                        # sign of the orb, which is a different question.
+                        #
+                        # APPENDED, never inserted: PlanetsData is built positionally, so
+                        # a column added anywhere but the end silently shifts every field
+                        # after it.
+                        "LonSpeed"]
 
 
 class VedicHoroscopeData:
@@ -366,9 +381,15 @@ class VedicHoroscopeData:
             planet_house = planet_in_house.get(planet_name, None)
 
             ## Append data to NamedTuple Collection
-            planets_data.append(PlanetsData(planet_name, planet.sign, planet.isRetrograde(), round(planet.lon,3), 
-                                            planet_lon_deg, round(planet.signlon, 3),format_kp_degree(planet.sign, planet.signlon), planet_lat_deg, planet_star, 
-                                            planet_rasi_lord, planet_star_lord, planet_sub_lord, planet_ss_lord, planet_house))
+            # getattr rather than planet.lonspeed: flatlib's GenericObject has no
+            # lonspeed, only Object does. Anything that is not a moving body comes
+            # through as None rather than raising, which is the honest value for it.
+            planet_speed = getattr(planet, "lonspeed", None)
+
+            planets_data.append(PlanetsData(planet_name, planet.sign, planet.isRetrograde(), round(planet.lon,3),
+                                            planet_lon_deg, round(planet.signlon, 3),format_kp_degree(planet.sign, planet.signlon), planet_lat_deg, planet_star,
+                                            planet_rasi_lord, planet_star_lord, planet_sub_lord, planet_ss_lord, planet_house,
+                                            round(planet_speed, 6) if planet_speed is not None else None))
         return planets_data
 
     def get_houses_data_from_chart(self, chart: Chart):
