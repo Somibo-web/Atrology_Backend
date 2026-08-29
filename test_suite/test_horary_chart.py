@@ -70,6 +70,33 @@ def test_known_horary_case_resolves():
     assert matched_time.year == 2024 and matched_time.month == 2 and matched_time.day == 5
 
 
+@pytest.mark.parametrize("year", [2024, 2025, 2026, 2027])
+def test_search_does_not_expire_with_the_ayanamsa(year):
+    """The search must work for a date the astrologer picks, not just 2024.
+
+    It used to locate the degree with swisseph and then read the sub-lord off
+    a flatlib chart. Those two disagree by about 0.001 degrees and the gap
+    grows with the ayanamsa:
+
+        2024  swe 21.049724  flatlib 21.049000  +0.000724
+        2026  swe 21.565612  flatlib 21.564000  +0.001612
+
+    The match window is 0.0001-0.001, so the check asked two calculators that
+    agree to 0.001 to agree to 0.0001. It passed in 2024 by coincidence and
+    failed for every date from 2025 on — 9 of 9 matched in 2024, 0 of 18 in
+    2026-2027, across three places and three horary numbers.
+
+    A test fixed to one date would never have caught this, and would have gone
+    on passing while the feature was dead.
+    """
+    lat, lon, off = COIMBATORE
+    meta = get_horary_ascendant_degree(34)
+    result = find_exact_ascendant_time(year, 2, 5, off, lat, lon, 34, "Krishnamurti")
+    assert result is not None, f"no match for {year} — the search has drifted out of range again"
+    asc = result[2][0]
+    assert asc.SubLord == meta["SubLord"]
+
+
 def test_sublord_boundaries_agree_with_the_horary_table():
     """The degree->sub-lord map the chart uses must match the one a horary
     number is read from, or the search can never converge."""
