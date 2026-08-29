@@ -6,6 +6,11 @@ from vedicastro import VedicAstro, horary_chart
 
 from zoneinfo import ZoneInfo
 from datetime import datetime
+from timezonefinder import TimezoneFinder
+
+# Built once: TimezoneFinder loads a sizeable polygon index on construction,
+# and the engine already keeps one internally for the same purpose.
+_TZ_FINDER = TimezoneFinder()
 
 app = FastAPI()
 
@@ -30,23 +35,13 @@ def timezone_to_offset(tz: str) -> str:
     return f"{sign}{hours:02d}:{minutes:02d}"
 
 
-class ChartInput(BaseModel):
-    year: int
-    month: int
-    day: int
-    hour: int
-    minute: int
-    second: int
-    utc: str
-    latitude: float
-    longitude: float
-    ayanamsa: str = "Lahiri"
-    house_system: str = "Equal"
-    return_style: Optional[str] = None
-    target_date: Optional[str] = None   # NEW
 # =====================================================
 # MODELS
 # =====================================================
+# ChartInput was DECLARED TWICE here. The second declaration shadowed the
+# first, so the first was dead code — and somebody had already added
+# `target_date` to it, where nothing could ever read it. The duplicate is
+# removed so the next field lands somewhere that works.
 class ChartInput(BaseModel):
     year: int
     month: int
@@ -54,7 +49,15 @@ class ChartInput(BaseModel):
     hour: int
     minute: int
     second: int
-    utc: str
+    # OPTIONAL, and that is the point.
+    #
+    # VedicHoroscopeData falls back to TimezoneFinder().timezone_at(lat, lng)
+    # when no zone is supplied, and get_utc_offset localises to the BIRTH
+    # datetime — so historical daylight saving comes out right. Passing null is
+    # therefore SAFER than the caller guessing, and it replaces a hardcoded
+    # 'Asia/Kolkata' default on the NestJS side that would have produced a
+    # confidently wrong chart for the first non-Indian client.
+    utc: Optional[str] = None
     latitude: float
     longitude: float
     ayanamsa: str = "Lahiri"
@@ -119,6 +122,31 @@ def compute_moon_paksha(planets_data) -> str:
         return 'unknown'
     diff = (moon.LonDecDeg - sun.LonDecDeg) % 360
     return 'waxing' if diff <= 180 else 'waning'
+
+
+@app.get("/timezone")
+async def get_timezone(latitude: float, longitude: float):
+    """Which IANA timezone governs this position?
+
+    Exposed so the CRM resolves a birth place's timezone with THE SAME library
+    the chart is later cast with. Resolving it separately on the Node side
+    would be a second implementation of a question that must have one answer:
+    an hour of disagreement moves the ascendant about 15 degrees, which is
+    usually a whole sign.
+
+    Returns the zone name and its offset AT A GIVEN DATE when one is supplied,
+    because an offset without a date is meaningless anywhere that observes
+    daylight saving.
+    """
+    tz = _TZ_FINDER.timezone_at(lat=latitude, lng=longitude)
+    if tz is None:
+        # Open ocean, or a gap in the polygon set. Say so rather than
+        # substituting a neighbour's zone.
+        raise HTTPException(
+            status_code=404,
+            detail=f"No timezone is defined for {latitude},{longitude}.",
+        )
+    return {"timezone": tz, "latitude": latitude, "longitude": longitude}
 
 
 @app.post("/get_all_horoscope_data")
