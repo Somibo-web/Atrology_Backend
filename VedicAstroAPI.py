@@ -268,7 +268,23 @@ async def get_horary_data(input: HoraryChartInput):
 
     matched_time, houses_chart, houses_data = result
 
-    # STEP 3: Generate chart (timezone must be string)
+    # STEP 3: Generate chart
+    #
+    # THE ARGUMENTS WERE IN THE WRONG ORDER. The constructor is
+    #
+    #     VedicHoroscopeData(year, month, day, hour, minute, second,
+    #                        latitude, longitude, tz, ayanamsa, house_system)
+    #
+    # and this passed (utc_offset, latitude, longitude, ...), so utc_offset
+    # landed in `latitude`, latitude in `longitude`, and longitude in `tz`.
+    # Every significator and dasha this endpoint returned was computed for a
+    # place that does not exist.
+    #
+    # `tz` is passed as None on purpose rather than as `utc_offset`: the
+    # constructor expects an IANA zone name and would raise on "+05:30", and
+    # with None it derives the zone from the coordinates through the same
+    # TimezoneFinder that casts every other chart. matched_time is already
+    # local civil time at those coordinates, so the two agree.
     vhd_hora = VedicAstro.VedicHoroscopeData(
         input.year,
         input.month,
@@ -276,9 +292,9 @@ async def get_horary_data(input: HoraryChartInput):
         matched_time.hour,
         matched_time.minute,
         matched_time.second,
-        utc_offset,
         input.latitude,
         input.longitude,
+        None,
         input.ayanamsa,
         input.house_system
     )

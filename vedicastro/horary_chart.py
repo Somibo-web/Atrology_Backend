@@ -109,7 +109,17 @@ def find_exact_ascendant_time(year: int, month: int, day: int, utc_offset: str, 
         if 0.0001 < asc_deg_diff <= 0.001:
             matched_time = jd_to_datetime(current_time, utc_float)
             secs_final = matched_time.second + (matched_time.microsecond) / 1_000_000
-            vhd_hora = VedicHoroscopeData(year, month, day, matched_time.hour, matched_time.minute, secs_final, lat, lon,"UTC", ayanamsa, "Placidus")
+            # tz was the literal "UTC" while matched_time is LOCAL civil time
+            # (jd_to_datetime has already applied utc_float). The chart was
+            # therefore cast hours away from the moment just found: at
+            # Coimbatore the ascendant came out 124.64 instead of 47.78, so its
+            # sub-lord could never equal the one the horary number requires and
+            # this search returned None for every input — including the example
+            # in this file's own __main__ block.
+            #
+            # None lets the engine derive the zone from the coordinates, which
+            # is the same moment matched_time describes.
+            vhd_hora = VedicHoroscopeData(year, month, day, matched_time.hour, matched_time.minute, secs_final, lat, lon, None, ayanamsa, "Placidus")
             houses_chart = vhd_hora.generate_chart()
             houses_data = vhd_hora.get_houses_data_from_chart(houses_chart)
             asc = houses_data[0]
