@@ -307,6 +307,17 @@ async def get_horary_data(input: HoraryChartInput):
     )
 
     return {
+        # THE MOMENT THE SEARCH FOUND, returned because it is an ANSWER and not
+        # an input. In horary the querent supplies a number and a day; the time
+        # is what the engine derives, and a chart whose cast time the astrologer
+        # cannot see is not checkable. The caller stores this as the event's
+        # own datetime -- everything downstream (dashas, the day plan) reads
+        # that column, so it has to be the moment the chart was actually cast
+        # rather than the moment somebody opened the form.
+        #
+        # Local civil time at the given coordinates, on the requested date --
+        # the same basis the chart above was built on.
+        "matched_time": matched_time.strftime("%H:%M:%S"),
         "planets_data": [p._asdict() for p in planets_data],
         "houses_data": [h._asdict() for h in houses_data],
         "planet_significators": vhd_hora.get_planet_wise_significators(planets_data, houses_data),
