@@ -285,13 +285,30 @@ async def get_horary_data(input: HoraryChartInput):
     # with None it derives the zone from the coordinates through the same
     # TimezoneFinder that casts every other chart. matched_time is already
     # local civil time at those coordinates, so the two agree.
+    # THE SAME INSTANT THE SEARCH VERIFIED, TO THE MICROSECOND.
+    #
+    # find_exact_ascendant_time checks its match on a chart built with
+    # `matched_time.second + microsecond/1e6`, and only returns once cusp 1's
+    # sub-lord equals the one the horary number requires. Re-casting here at
+    # the INTEGER second is a different moment by up to a second — and near a
+    # sub-division boundary, which is exactly where the search deliberately
+    # lands, the ascendant crosses into the next sub-lord in far less than
+    # that.
+    #
+    # The payload then disagreed with itself: houses_data (from the search's
+    # own chart) reported the right sub-lord while planets_data's `Asc` row,
+    # built here, reported the previous one. For horary that is not cosmetic —
+    # the ascendant's sub-lord IS the method. Measured: horary 34 at Ludhiana
+    # gave cusp 1 Mercury (correct) and Asc Saturn from the same response.
+    secs_matched = matched_time.second + matched_time.microsecond / 1_000_000
+
     vhd_hora = VedicAstro.VedicHoroscopeData(
         input.year,
         input.month,
         input.day,
         matched_time.hour,
         matched_time.minute,
-        matched_time.second,
+        secs_matched,
         input.latitude,
         input.longitude,
         None,
