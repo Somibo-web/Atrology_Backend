@@ -119,3 +119,78 @@ def test_sublord_boundaries_agree_with_the_horary_table():
 def test_horary_number_out_of_range_is_rejected(bad):
     out = get_horary_ascendant_degree(bad)
     assert isinstance(out, str) and "out of range" in out
+
+
+# ---------------------------------------------------------------------------
+# THE NINE GRAHAS, ON THE HORARY ENDPOINT TOO
+#
+# /get_all_horoscope_data and /get_transit_data both narrowed to the nine
+# grahas; /get_all_horary_data did not. Uranus, Neptune and Pluto therefore
+# reached planets_data AND the significator functions, which are handed that
+# same list -- so a horary payload carried significators for three bodies that
+# appeared nowhere in its own planets array.
+#
+# It was Node's own filter that made it visible rather than merely wrong:
+# savePlanets keeps KP_9_GRAHAS, so kp_planets excluded them while the
+# significators kept them. Two filters disagreeing is worse than none, because
+# the payload then contradicts itself.
+#
+# Asserted in BOTH directions. "No outer planets" alone is satisfied by a
+# function that returns nothing at all.
+# ---------------------------------------------------------------------------
+OUTER = {"Uranus", "Neptune", "Pluto"}
+NINE = {"Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Rahu", "Ketu"}
+
+
+def _horary_payload():
+    from VedicAstroAPI import filter_kp_planets
+    from vedicastro.horary_chart import find_exact_ascendant_time
+    from vedicastro.VedicAstro import VedicHoroscopeData
+
+    matched_time, _rounded, chart, houses = find_exact_ascendant_time(
+        2026, 9, 3, 5.5, 30.6181311, 76.4016159, 45, "Krishnamurti"
+    )
+    vhd = VedicHoroscopeData(
+        2026, 9, 3, matched_time.hour, matched_time.minute,
+        matched_time.second + matched_time.microsecond / 1_000_000,
+        5.5, 30.6181311, 76.4016159, "Krishnamurti", "Placidus",
+    )
+    return filter_kp_planets(vhd.get_planets_data_from_chart(chart, houses))
+
+
+def test_horary_returns_the_nine_grahas_and_no_others():
+    names = {p.Object for p in _horary_payload()}
+    assert not (names & OUTER), f"outer planets reached a horary chart: {names & OUTER}"
+    # The mirror. Without it, a filter that drops everything passes above.
+    assert NINE <= names, f"a graha went missing from a horary chart: {NINE - names}"
+
+
+def test_horary_significators_are_computed_over_the_filtered_list():
+    """
+    The bug was not the planet list -- it was that the SIGNIFICATOR functions
+    were handed the unfiltered one.
+
+    Filtering the list for the response while still computing significators
+    from `all_planets_data` would satisfy the test above and reproduce the
+    defect exactly: nine planets in the array, twelve in the significators.
+    That is the shape that was reported, so it is the shape that is pinned.
+
+    Read from source, because the endpoint needs a running server and the
+    property being checked is which variable is passed where.
+    """
+    import inspect
+    import VedicAstroAPI
+
+    src = inspect.getsource(VedicAstroAPI.get_horary_data)
+    assert "filter_kp_planets(all_planets_data)" in src, (
+        "the horary endpoint no longer narrows to the nine grahas"
+    )
+    # Nothing downstream may reach PAST the filter. getsource() gives exactly
+    # the one function, so this needs no hand-cut window -- the fixed-size
+    # slice that a first cut used missed the filter entirely and reported a
+    # defect that was not there.
+    body = src[src.index("filter_kp_planets(all_planets_data)"):]
+    assert "all_planets_data" not in body, (
+        "something after the filter still reads the unfiltered list -- "
+        "that is the original defect, not a variation of it"
+    )

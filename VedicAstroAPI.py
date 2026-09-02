@@ -318,10 +318,26 @@ async def get_horary_data(input: HoraryChartInput):
 
     chart = vhd_hora.generate_chart()
 
-    planets_data = vhd_hora.get_planets_data_from_chart(
+    # THE 9-GRAHA FILTER, WHICH THIS ENDPOINT DID NOT APPLY.
+    #
+    # /get_all_horoscope_data and /get_transit_data both narrow to the nine
+    # grahas before doing anything else; horary did not. So Uranus, Neptune and
+    # Pluto came back in planets_data AND — because the significator functions
+    # are handed this same list — produced significators of their own.
+    #
+    # Downstream that split in two: Node's savePlanets filters by KP_9_GRAHAS,
+    # so kp_planets excluded them, while planet_significators and
+    # house_significators kept them. The payload therefore showed significators
+    # for three bodies that appear nowhere in its own planets array, on horary
+    # charts only. Reported from the payload before anyone found it here.
+    #
+    # A KP reading has nine grahas. Whatever the ephemeris offers, the three
+    # endpoints must not disagree about which.
+    all_planets_data = vhd_hora.get_planets_data_from_chart(
         chart,
         houses_chart
     )
+    planets_data = filter_kp_planets(all_planets_data)   # 9-graha only
 
     return {
         # THE MOMENT THE SEARCH FOUND, returned because it is an ANSWER and not
