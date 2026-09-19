@@ -9,10 +9,14 @@ import polars as pl
 from .utils import *
 
 def decdeg_to_dms(dec_deg):
-    deg = int(dec_deg)
-    min_float = (dec_deg - deg) * 60
-    minute = int(min_float)
-    second = round((min_float - minute) * 60)
+    # Round ONCE, at the seconds level, then split — rounding the seconds on
+    # their own never carried, so 185.600 (5.6° into Libra, i.e. 5°36′00″)
+    # rendered as 5° 35′ 60″ whenever the float sat a hair under. Reported
+    # 2026-09-19 against cusps 1 and 7 of a real chart; the stored longitude
+    # was right, only the label was wrong.
+    total_seconds = int(round(dec_deg * 3600))
+    deg, rem = divmod(total_seconds, 3600)
+    minute, second = divmod(rem, 60)
     return deg, minute, second
 
 
