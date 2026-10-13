@@ -1,5 +1,5 @@
-from typing import Optional
-from pydantic import BaseModel
+from typing import Literal, Optional
+from pydantic import BaseModel, Field
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from vedicastro import VedicAstro, horary_chart
@@ -60,9 +60,29 @@ class ChartInput(BaseModel):
     utc: Optional[str] = None
     latitude: float
     longitude: float
-    ayanamsa: str = "Lahiri"
+    # Defaults reproduce the KPStarOne reference chart. This was "Lahiri" until
+    # now, which is what made a transit request (it never named an ayanamsa) come
+    # back about six arcminutes away from the Krishnamurti natal chart.
+    #   ayanamsa               "krishnamurti" (default, the new KP ayanamsa) | "krishnamurti_old" | "krishnamurti_vp291" | "lahiri"
+    ayanamsa: str = VedicAstro.DEFAULT_AYANAMSA
     house_system: str = "Equal"
     return_style: Optional[str] = None
+    # Chart conventions. Literal types make a typo a 422 instead of a silently-ignored value.
+    #   node_type              "true" (default) | "mean"              -- Rahu / Ketu
+    #   latitude_mode          "geocentric" (default) | "geodetic"    -- ascendant and cusps only
+    #   ayanamsa_offset_arcsec added to the chosen ayanamsa, arcseconds (default 0)
+    node_type: Literal["mean", "true"] = VedicAstro.DEFAULT_NODE_TYPE
+    latitude_mode: Literal["geodetic", "geocentric"] = VedicAstro.DEFAULT_LATITUDE_MODE
+    ayanamsa_offset_arcsec: float = Field(0.0, ge=-3600, le=3600)
+
+
+def chart_options(input: "ChartInput") -> dict:
+    """The convention keywords VedicHoroscopeData takes, from a request."""
+    return {
+        "node_type": input.node_type,
+        "latitude_mode": input.latitude_mode,
+        "ayanamsa_offset_arcsec": input.ayanamsa_offset_arcsec,
+    }
 
 
 class HoraryChartInput(BaseModel):
@@ -158,7 +178,8 @@ async def get_chart_data(input: ChartInput):
         input.latitude, input.longitude,
         input.utc,
         input.ayanamsa,
-        input.house_system
+        input.house_system,
+        **chart_options(input)
     )
 
     chart = horoscope.generate_chart()
@@ -172,6 +193,9 @@ async def get_chart_data(input: ChartInput):
         "planets_data": [p._asdict() for p in planets_data],
         "houses_data": [h._asdict() for h in houses_data],
         "moon_paksha": moon_paksha,
+        # How this chart was cast, so a stored chart can say which conventions made it.
+        "engine_options": {"ayanamsa": input.ayanamsa, **chart_options(input),
+                           "house_latitude": round(horoscope.house_latitude(), 6)},
         "planet_significators": horoscope.get_planet_wise_significators(planets_data, houses_data),
         "planetary_aspects": horoscope.get_planetary_aspects(chart),
         "house_significators": horoscope.get_house_wise_significators(planets_data, houses_data),
@@ -207,7 +231,8 @@ async def get_transit_data(input: ChartInput):
         input.latitude, input.longitude,
         input.utc,
         input.ayanamsa,
-        input.house_system
+        input.house_system,
+        **chart_options(input)
     )
 
     chart = horoscope.generate_chart()
@@ -312,8 +337,12 @@ async def get_horary_data(input: HoraryChartInput):
         input.latitude,
         input.longitude,
         None,
-        input.ayanamsa,
-        input.house_system
+        horary_chart.horary_ayanamsa(input.ayanamsa)[1],   # plain Swiss ayanamsa, same as the time search used
+        input.house_system,
+        # Horary stays on mean node / geodetic latitude: the search for the moment
+        # runs on the geodetic latitude, so the chart must be cast on it too.
+        node_type="mean",
+        latitude_mode="geodetic",
     )
 
     chart = vhd_hora.generate_chart()
@@ -377,7 +406,8 @@ async def get_business_plan(input: ChartInput):
         input.latitude, input.longitude,
         input.utc,
         input.ayanamsa,
-        input.house_system
+        input.house_system,
+        **chart_options(input)
     )
 
     chart = horoscope.generate_chart()

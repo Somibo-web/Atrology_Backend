@@ -8,6 +8,24 @@ from .VedicAstro import VedicHoroscopeData
 ## Global Constants
 SWE_AYANAMAS = { "Krishnamurti" : swe.SIDM_KRISHNAMURTI, "Krishnamurti_Senthilathiban": swe.SIDM_KRISHNAMURTI_VP291}
 
+# Horary uses the PLAIN Swiss ayanamsa, never the fitted new-KP one that natal charts default to:
+# the time search below runs on swisseph directly, and the chart cast at the moment it finds must
+# use the very same ayanamsa or the two would disagree about the ascendant's sub-lord. So the shared
+# name `krishnamurti` means Swiss KRISHNAMURTI here. Returns (swisseph mode, VedicHoroscopeData name).
+HORARY_AYANAMSAS = {
+    "krishnamurti": (swe.SIDM_KRISHNAMURTI, "krishnamurti_old"),
+    "krishnamurti_old": (swe.SIDM_KRISHNAMURTI, "krishnamurti_old"),
+    "krishnamurti_vp291": (swe.SIDM_KRISHNAMURTI_VP291, "krishnamurti_vp291"),
+    "krishnamurti_senthilathiban": (swe.SIDM_KRISHNAMURTI_VP291, "krishnamurti_vp291"),
+}
+
+
+def horary_ayanamsa(name: str):
+    try:
+        return HORARY_AYANAMSAS[str(name).lower()]
+    except KeyError:
+        raise ValueError(f"Horary supports the ayanamsas {sorted(HORARY_AYANAMSAS)}, got {name!r}") from None
+
 # Determine the absolute path to the directory where this script is located
 current_dir = os.path.abspath(os.path.dirname(__file__))
 csv_file_path = os.path.join(current_dir, "data", "KP_SL_Divisions.csv")
@@ -79,7 +97,8 @@ def find_exact_ascendant_time(year: int, month: int, day: int, utc_offset: str, 
     _ , jd_start = swe.utc_to_jd(*utc) ## Unpacks utc tuple
     jd_end = jd_start + 1  # end of the day
 
-    swe.set_sid_mode(SWE_AYANAMAS.get(ayanamsa))  # set the ayanamsa
+    swe_mode, chart_ayanamsa = horary_ayanamsa(ayanamsa)
+    swe.set_sid_mode(swe_mode)  # set the ayanamsa
     current_time = jd_start
     counter = 0
     while current_time <= jd_end:
@@ -135,7 +154,8 @@ def find_exact_ascendant_time(year: int, month: int, day: int, utc_offset: str, 
             #
             # None lets the engine derive the zone from the coordinates, which
             # is the same moment matched_time describes.
-            vhd_hora = VedicHoroscopeData(year, month, day, matched_time.hour, matched_time.minute, secs_final, lat, lon, None, ayanamsa, "Placidus")
+            vhd_hora = VedicHoroscopeData(year, month, day, matched_time.hour, matched_time.minute, secs_final, lat, lon, None, chart_ayanamsa, "Placidus",
+                                          node_type="mean", latitude_mode="geodetic")  # horary: see VedicAstro.DEFAULT_*
 
             # The check stays on the CHART's own ascendant, deliberately: that
             # chart is what the astrologer is handed, so it is the thing that

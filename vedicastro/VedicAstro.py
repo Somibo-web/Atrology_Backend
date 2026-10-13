@@ -3,8 +3,10 @@ from flatlib.chart import Chart
 from flatlib.geopos import GeoPos
 from flatlib.datetime import Datetime, Date
 from flatlib.object import GenericObject
+from flatlib.ephem import swe as flatlib_swe
 
 import collections
+import math
 import polars as pl
 from .utils import *
 
@@ -39,10 +41,60 @@ NAKSHATRAS = ['Ashwini','Bharani','Krittika','Rohini','Mrigashīrsha', 'Ardra', 
 'Maghā', 'PūrvaPhalgunī', 'UttaraPhalgunī', 'Hasta', 'Chitra', 'Svati', 'Vishakha', 'Anuradha', 'Jyeshtha', 'Mula', 
 'PurvaAshadha','UttaraAshadha', 'Shravana', 'Dhanishta','Shatabhisha', 'PurvaBhādrapadā', 'UttaraBhādrapadā', 'Revati']
 
+# Chart conventions that differ between KP software. The DEFAULTS reproduce the
+# KPStarOne reference chart (ALAMJEET.pdf): true node, geocentric latitude for the
+# cusps, and the `krishnamurti` (new KP) ayanamsa. A caller opts out per request.
+# (Horary is the exception and stays on mean / geodetic / krishnamurti_old: its time
+# search runs on the geodetic latitude, so casting the chart on another would
+# make the search and the chart disagree.)
+DEFAULT_NODE_TYPE = "true"
+DEFAULT_LATITUDE_MODE = "geocentric"
+DEFAULT_AYANAMSA = "krishnamurti"
+NODE_TYPES = {"mean", "true"}
+# Swiss Ephemeris body ids: SE_MEAN_NODE = 10, SE_TRUE_NODE = 11.
+NODE_BODY_IDS = {"mean": 10, "true": 11}
+LATITUDE_MODES = {"geodetic", "geocentric"}
+
+# WGS84 first eccentricity squared.
+_WGS84_E2 = 0.00669437999014
+
+
+def geocentric_latitude(geodetic_deg: float) -> float:
+    """Geodetic (map) latitude -> geocentric latitude on the WGS84 ellipsoid, degrees."""
+    return math.degrees(math.atan((1.0 - _WGS84_E2) * math.tan(math.radians(geodetic_deg))))
+
+
 AYANAMSA_MAPPING = { "Lahiri": const.AY_LAHIRI, "Lahiri_1940" : const.AY_LAHIRI_1940, 
                     "Lahiri_VP285": const.AY_LAHIRI_VP285, "Lahiri_ICRC" : const.AY_LAHIRI_ICRC, "Raman": const.AY_RAMAN,
                     "Krishnamurti": const.AY_KRISHNAMURTI, "Krishnamurti_Senthilathiban": const.AY_KRISHNAMURTI_SENTHILATHIBAN,
                     }
+
+
+# The ayanamsa names shared with Devyakt (same four values in both apps). Matching is
+# case-insensitive; the older flatlib names above still work.
+AYANAMSA_ALIASES = {
+    "krishnamurti": "Krishnamurti",              # the NEW KP ayanamsa (default): Swiss KRISHNAMURTI + the fitted correction below
+    "krishnamurti_old": "Krishnamurti",          # Swiss SE_SIDM_KRISHNAMURTI, uncorrected
+    "krishnamurti_vp291": "Krishnamurti_Senthilathiban",
+    "krishnamurti_senthilathiban": "Krishnamurti_Senthilathiban",
+    "lahiri": "Lahiri",
+}
+
+# `krishnamurti` (the new KP ayanamsa — the reference print-out labels it "Krishnamurti New Ayanamsa"):
+# it is not any Swiss Ephemeris mode. Read off the print-out
+# (ALAMJEET.pdf) at two dates, it sits above SE_SIDM_KRISHNAMURTI by 10.20" at the 1990-07-07 birth and
+# by 15.17" on 2026-10-12 17:42:50 IST, and every body gave the same figure at each date to 0.01".
+# This is the straight line through those two points. IT IS A FIT, NOT THE FORMULA: it is exact at the
+# two dates, an interpolation between them, and an extrapolation outside — replace it when the real
+# definition (or a third reference date) is available.
+KP_REFERENCE_JD0 = 2448079.570139      # 1990-07-07 01:41:00 UTC
+KP_REFERENCE_ARCSEC0 = 10.20
+KP_REFERENCE_ARCSEC_PER_YEAR = 0.13703
+
+
+def kp_reference_correction_arcsec(julian_day_ut: float) -> float:
+    """Arcseconds to ADD to Swiss KRISHNAMURTI to obtain the `krishnamurti` (new KP) ayanamsa."""
+    return KP_REFERENCE_ARCSEC0 + KP_REFERENCE_ARCSEC_PER_YEAR * (julian_day_ut - KP_REFERENCE_JD0) / 365.25
 
 
 HOUSE_SYSTEM_MAPPING = { "Placidus": const.HOUSES_PLACIDUS, "Equal": const.HOUSES_EQUAL,
@@ -82,7 +134,8 @@ PLANETS_TABLE_COLS = ["Object", "Rasi", "isRetroGrade", "LonDecDeg", "SignLonDMS
 
 class VedicHoroscopeData:
     def __init__(self, year:int, month:int, day:int, hour:int, minute:int, second : int,
-                 latitude:float, longitude:float, tz : str = None, ayanamsa: str = "Krishnamurti", house_system : str = "Placidus"):
+                 latitude:float, longitude:float, tz : str = None, ayanamsa: str = DEFAULT_AYANAMSA, house_system : str = "Placidus",
+                 node_type: str = DEFAULT_NODE_TYPE, latitude_mode: str = DEFAULT_LATITUDE_MODE, ayanamsa_offset_arcsec: float = 0.0):
         """
         Generates Planetary and House Positions Data for a time and place input.
 
@@ -98,8 +151,25 @@ class VedicHoroscopeData:
         longitude: longitude, float
         time_zone: timezone input to generate chart, str  (Eg: America/New_York)        
         ayanamsa: ayanamsa input to generate chart, str
-        house: House System to generate chart, 
+        house: House System to generate chart,
+        ayanamsa: "krishnamurti" (default, the new KP ayanamsa), "krishnamurti_old" (Swiss's original),
+                       "krishnamurti_vp291" or "lahiri"
+        node_type: "true" (default, Swiss TRUE_NODE) or "mean" (Swiss MEAN_NODE) for Rahu/Ketu
+        latitude_mode: "geocentric" (default: the latitude is converted to geocentric before the
+                       houses/ascendant are computed; planets are geocentric either way, so only
+                       the cusps move) or "geodetic" (the latitude as given)
+        ayanamsa_offset_arcsec: added to the chosen ayanamsa, in arcseconds (default 0). Positive
+                       means a larger ayanamsa, i.e. every sidereal longitude is smaller.
         """
+        node_type = (node_type or DEFAULT_NODE_TYPE).lower()
+        latitude_mode = (latitude_mode or DEFAULT_LATITUDE_MODE).lower()
+        if node_type not in NODE_TYPES:
+            raise ValueError(f"node_type must be one of {sorted(NODE_TYPES)}, got {node_type!r}")
+        if latitude_mode not in LATITUDE_MODES:
+            raise ValueError(f"latitude_mode must be one of {sorted(LATITUDE_MODES)}, got {latitude_mode!r}")
+        self.node_type  = node_type
+        self.latitude_mode = latitude_mode
+        self.ayanamsa_offset_arcsec = float(ayanamsa_offset_arcsec or 0.0)
         self.year       = year
         self.month      = month
         self.day        = day
@@ -108,7 +178,11 @@ class VedicHoroscopeData:
         self.second     = second
         self.latitude   = latitude
         self.longitude  = longitude
-        self.ayanamsa   = ayanamsa
+        # `ayanamsa_choice` is what the caller asked for; `ayanamsa` is the flatlib name it resolves to.
+        self.ayanamsa_choice = ayanamsa or DEFAULT_AYANAMSA
+        key = str(self.ayanamsa_choice).lower()
+        self.uses_kp_reference = key == "krishnamurti"   # new KP = Swiss KRISHNAMURTI + fitted correction
+        self.ayanamsa   = AYANAMSA_ALIASES.get(key, self.ayanamsa_choice)
         self.house_system = house_system
         self.time_zone = tz if tz else TimezoneFinder().timezone_at(lat=self.latitude, lng=self.longitude)
         self.chart_time = datetime(self.year, self.month, self.day, self.hour, self.minute)
@@ -125,9 +199,35 @@ class VedicHoroscopeData:
     def generate_chart(self):
         """Generates a `flatlib.Chart` object for the given time and location data"""
         date = Datetime([self.year, self.month, self.day], ["+",self.hour, self.minute, self.second], self.utc)
-        geopos = GeoPos(self.latitude, self.longitude)
-        chart = Chart(date, geopos, IDs=const.LIST_OBJECTS, hsys=self.get_house_system(), mode = self.get_ayanamsa())
+        # The timezone above was resolved from the latitude as GIVEN; only the
+        # position handed to the house calculation is converted.
+        geopos = GeoPos(self.house_latitude(), self.longitude)
+
+        # flatlib maps NORTH_NODE to a module-level Swiss body id (10 = mean node).
+        # Swap it for the duration of this chart only. The endpoints are plain
+        # synchronous bodies on one event loop, so nothing interleaves; the
+        # finally restores it even if the chart raises.
+        previous_node_body = flatlib_swe.SWE_OBJECTS[const.NORTH_NODE]
+        flatlib_swe.SWE_OBJECTS[const.NORTH_NODE] = NODE_BODY_IDS[self.node_type]
+        try:
+            chart = Chart(date, geopos, IDs=const.LIST_OBJECTS, hsys=self.get_house_system(), mode = self.get_ayanamsa())
+        finally:
+            flatlib_swe.SWE_OBJECTS[const.NORTH_NODE] = previous_node_body
+
+        offset_arcsec = self.ayanamsa_offset_arcsec
+        if self.uses_kp_reference:
+            offset_arcsec += kp_reference_correction_arcsec(date.jd)
+        if offset_arcsec:
+            # A larger ayanamsa moves every sidereal longitude back by the same
+            # amount: planets, nodes, cusps and angles alike.
+            chart.move(-offset_arcsec / 3600.0)
         return chart
+
+    def house_latitude(self) -> float:
+        """Latitude used for the ascendant and house cusps, per `latitude_mode`."""
+        if self.latitude_mode == "geocentric":
+            return geocentric_latitude(self.latitude)
+        return self.latitude
 
     def get_planetary_aspects(self, chart: Chart):
         """Computes planetary aspects using flatlib modules getAspect"""
