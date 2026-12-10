@@ -99,7 +99,44 @@ def kp_reference_correction_arcsec(julian_day_ut: float) -> float:
 
 HOUSE_SYSTEM_MAPPING = { "Placidus": const.HOUSES_PLACIDUS, "Equal": const.HOUSES_EQUAL,
                         "Equal 2": const.HOUSES_EQUAL_2, "Whole Sign": const.HOUSES_WHOLE_SIGN,
+                        "Porphyry": const.HOUSES_PORPHYRIUS,
                     }
+
+# ---------------------------------------------------------------------------
+# Polar latitudes — Founder ruling, 10 Dec 2026 (Business KD-28 / Career CKD-11,
+# "BizPandit Polar Latitudes Ruling & Build Specification").
+#
+# Placidus divides the time a degree takes from rising to culminating, and above
+# the Arctic / below the Antarctic Circle some ecliptic degrees never rise:
+# Swiss Ephemeris then refuses outright ("swisseph.houses: error"). The ruling:
+#
+#   |lat| <= 66.55  -> Placidus, unchanged                  house_system "PLACIDUS"
+#   |lat| >  66.55  -> Porphyry ('O'), or whenever Placidus  house_system "PORPHYRY_POLAR"
+#                      itself fails
+#
+# Porphyry keeps the exact Ascendant (H1) and Midheaven (H10) and trisects each
+# quadrant — the continuation of Placidus. NEVER fall back to Equal House: it
+# discards the true MC, which KP reads for career and authority.
+#
+# The test is on the latitude AS GIVEN (geodetic), the figure the ruling names;
+# the geocentric conversion below is only what the cusp calculation receives.
+# A birth within 2° of either circle (64.55–68.55) is flagged for an astrologer
+# to verify, whichever system was used.
+# ---------------------------------------------------------------------------
+POLAR_LATITUDE_LIMIT = 66.55
+POLAR_REVIEW_BAND = 2.0
+HOUSE_SYSTEM_PLACIDUS = "PLACIDUS"
+HOUSE_SYSTEM_PORPHYRY_POLAR = "PORPHYRY_POLAR"
+
+
+def is_polar_latitude(latitude: float) -> bool:
+    """True above the Arctic / below the Antarctic Circle (|lat| > 66.55°)."""
+    return abs(float(latitude)) > POLAR_LATITUDE_LIMIT
+
+
+def polar_boundary_review(latitude: float) -> bool:
+    """True within ±2° of either polar circle (64.55° ≤ |lat| ≤ 68.55°)."""
+    return abs(abs(float(latitude)) - POLAR_LATITUDE_LIMIT) <= POLAR_REVIEW_BAND
 
 ASPECT_MAPPING = {  const.NO_ASPECT: "No Aspect", const.CONJUNCTION: "Conjunction", const.SEXTILE: "Sextile",
                     const.SQUARE: "Square", const.TRINE: "Trine", const.OPPOSITION: "Opposition", 
@@ -210,7 +247,7 @@ class VedicHoroscopeData:
         previous_node_body = flatlib_swe.SWE_OBJECTS[const.NORTH_NODE]
         flatlib_swe.SWE_OBJECTS[const.NORTH_NODE] = NODE_BODY_IDS[self.node_type]
         try:
-            chart = Chart(date, geopos, IDs=const.LIST_OBJECTS, hsys=self.get_house_system(), mode = self.get_ayanamsa())
+            chart = self._chart_with_polar_rule(date, geopos)
         finally:
             flatlib_swe.SWE_OBJECTS[const.NORTH_NODE] = previous_node_body
 
@@ -222,6 +259,66 @@ class VedicHoroscopeData:
             # amount: planets, nodes, cusps and angles alike.
             chart.move(-offset_arcsec / 3600.0)
         return chart
+
+    def _chart_with_polar_rule(self, date, geopos):
+        """
+        Builds the flatlib chart under the polar ruling (KD-28 / CKD-11) and
+        records what was used on `self.house_system_used`:
+
+        * Placidus requested and |lat| > 66.55  -> Porphyry, PORPHYRY_POLAR
+        * Placidus requested and Swiss refuses  -> Porphyry, PORPHYRY_POLAR
+        * Placidus otherwise                    -> PLACIDUS
+        * any other system asked for explicitly -> used as asked (its own name)
+
+        Only Placidus falls back. Equal / Whole Sign are a caller's explicit
+        choice and are never substituted, and nothing ever falls back TO Equal.
+        """
+        requested = self.house_system
+        if requested == "Placidus" and is_polar_latitude(self.latitude):
+            self.house_system_used = HOUSE_SYSTEM_PORPHYRY_POLAR
+            return self._porphyry_chart(date, geopos)
+        # An explicitly requested system above the circle (Equal, Whole Sign)
+        # solves fine, but flatlib's Part of Fortune still cannot: see
+        # `_porphyry_chart`. Omit it there too.
+        ids = self._polar_safe_ids() if is_polar_latitude(self.latitude) else const.LIST_OBJECTS
+        try:
+            chart = Chart(date, geopos, IDs=ids, hsys=self.get_house_system(), mode=self.get_ayanamsa())
+        except Exception:
+            # "…or if the Placidus semi-arc fails" — a near-circle birth whose
+            # Placidus calculation Swiss refuses still gets a chart, never a crash.
+            if requested != "Placidus":
+                raise
+            self.house_system_used = HOUSE_SYSTEM_PORPHYRY_POLAR
+            return self._porphyry_chart(date, geopos)
+        self.house_system_used = HOUSE_SYSTEM_PLACIDUS if requested == "Placidus" else str(requested).upper().replace(" ", "_")
+        return chart
+
+    def _porphyry_chart(self, date, geopos):
+        """
+        A Porphyry chart, WITHOUT the Part of Fortune.
+
+        flatlib computes Fortuna by asking Swiss for houses under its hard-coded
+        default (Placidus) and then testing whether the Sun is above the horizon
+        by semi-arcs — and both have no answer above the polar circle (the second
+        is exactly the midnight-sun / polar-night case). Left in, the chart still
+        raised even with Porphyry cusps. KP does not use Fortuna: every reader in
+        this engine and in the backend filters it out ("Asc", "Chiron", "Syzygy",
+        "Fortuna"), so omitting it changes nothing anything reads.
+        """
+        return Chart(date, geopos, IDs=self._polar_safe_ids(), hsys=const.HOUSES_PORPHYRIUS, mode=self.get_ayanamsa())
+
+    @staticmethod
+    def _polar_safe_ids():
+        """Every chart object except the Part of Fortune (see `_porphyry_chart`)."""
+        return [obj for obj in const.LIST_OBJECTS if obj != const.PARS_FORTUNA]
+
+    def chart_metadata(self) -> dict:
+        """The house system actually used and the boundary-review flag (ruling O-1).
+        Call after `generate_chart()`."""
+        return {
+            "house_system": getattr(self, "house_system_used", None),
+            "polar_boundary_review": polar_boundary_review(self.latitude),
+        }
 
     def house_latitude(self) -> float:
         """Latitude used for the ascendant and house cusps, per `latitude_mode`."""

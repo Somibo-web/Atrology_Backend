@@ -3,7 +3,7 @@ import polars as pl
 import swisseph as swe
 from datetime import datetime
 from .utils import dms_to_decdeg, utc_offset_str_to_float
-from .VedicAstro import VedicHoroscopeData
+from .VedicAstro import VedicHoroscopeData, is_polar_latitude
 
 ## Global Constants
 SWE_AYANAMAS = { "Krishnamurti" : swe.SIDM_KRISHNAMURTI, "Krishnamurti_Senthilathiban": swe.SIDM_KRISHNAMURTI_VP291}
@@ -101,8 +101,13 @@ def find_exact_ascendant_time(year: int, month: int, day: int, utc_offset: str, 
     swe.set_sid_mode(swe_mode)  # set the ayanamsa
     current_time = jd_start
     counter = 0
+    # Polar ruling (KD-28 / CKD-11): above the Arctic / below the Antarctic
+    # Circle Placidus has no solution and Swiss raises. Only the Ascendant is
+    # read here, and Porphyry's Ascendant is the same point, so the search finds
+    # the same moment — it just no longer crashes.
+    search_hsys = b'O' if is_polar_latitude(lat) else b'P'
     while current_time <= jd_end:
-        cusps, _ = swe.houses_ex(current_time, lat, lon, b'P', flags = swe.FLG_SIDEREAL)
+        cusps, _ = swe.houses_ex(current_time, lat, lon, search_hsys, flags = swe.FLG_SIDEREAL)
         asc_lon_deg = cusps[0]
         asc_deg_diff = asc_lon_deg - horary_asc_deg
         asc_deg_diff_abs = abs(asc_deg_diff)

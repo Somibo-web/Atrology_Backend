@@ -196,6 +196,10 @@ async def get_chart_data(input: ChartInput):
         # How this chart was cast, so a stored chart can say which conventions made it.
         "engine_options": {"ayanamsa": input.ayanamsa, **chart_options(input),
                            "house_latitude": round(horoscope.house_latitude(), 6)},
+        # Polar ruling (KD-28 / CKD-11): "PLACIDUS", or "PORPHYRY_POLAR" when
+        # |lat| > 66.55 or Placidus could not be solved; and whether the birth is
+        # within 2 degrees of a polar circle, for an astrologer to verify.
+        **horoscope.chart_metadata(),
         "planet_significators": horoscope.get_planet_wise_significators(planets_data, houses_data),
         "planetary_aspects": horoscope.get_planetary_aspects(chart),
         "house_significators": horoscope.get_house_wise_significators(planets_data, houses_data),
@@ -380,6 +384,7 @@ async def get_horary_data(input: HoraryChartInput):
         # Local civil time at the given coordinates, on the requested date --
         # the same basis the chart above was built on.
         "matched_time": matched_time.strftime("%H:%M:%S"),
+        **vhd_hora.chart_metadata(),
         "planets_data": [p._asdict() for p in planets_data],
         "houses_data": [h._asdict() for h in houses_data],
         "planet_significators": vhd_hora.get_planet_wise_significators(planets_data, houses_data),
