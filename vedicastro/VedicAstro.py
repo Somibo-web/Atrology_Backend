@@ -318,6 +318,7 @@ class VedicHoroscopeData:
         return {
             "house_system": getattr(self, "house_system_used", None),
             "polar_boundary_review": polar_boundary_review(self.latitude),
+            **clock_change_check(self.time_zone, self.chart_time),
         }
 
     def house_latitude(self) -> float:

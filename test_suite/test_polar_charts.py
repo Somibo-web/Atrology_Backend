@@ -87,7 +87,8 @@ def test_boundary_review_flags_births_within_two_degrees_of_either_circle():
     assert flag(64.55) and flag(68.55) and flag(-66.0) and flag(67.9)
     assert not flag(64.5) and not flag(68.6) and not flag(19.07) and not flag(-77.84)
     v, _, _ = cast((65.0, 25.0, "Europe/Helsinki"), 2026, 3, 21, 12)
-    assert v.chart_metadata() == {"house_system": "PLACIDUS", "polar_boundary_review": True}
+    meta = v.chart_metadata()
+    assert (meta["house_system"], meta["polar_boundary_review"]) == ("PLACIDUS", True)
     v, _, _ = cast(MUMBAI, 2026, 3, 21, 12)
     assert v.chart_metadata()["polar_boundary_review"] is False
 

@@ -201,3 +201,45 @@ def get_utc_offset(timezone_loc : str, date: datetime):
 
 
     return utc_offset_str, utc_offset
+
+
+def _offset_str(td: timedelta) -> str:
+    sec = td.total_seconds()
+    hours, remainder = divmod(abs(sec), 3600)
+    return f"{'+' if sec >= 0 else '-'}{int(hours):02}:{int(remainder // 60):02}"
+
+
+def clock_change_check(timezone_loc: str, date: datetime) -> dict:
+    """Is this local clock time one that never happened (the hour skipped when
+    clocks go forward, or a whole skipped day such as Samoa's 30 Dec 2011) or one
+    that happened twice (the hour repeated when clocks go back)?
+
+    `get_utc_offset` silently reads such a time as STANDARD time (pytz's
+    `is_dst=False`). That is kept — the chart is still cast — and this reports
+    the case so a person can confirm which clock the birth time was read on.
+
+    Returns {"birth_time_check": "OK" | "NONEXISTENT" | "AMBIGUOUS",
+             "utc_offset_used": "+05:30",
+             "utc_offset_alternative": None | "-04:00"}.
+    """
+    tz = pytz.timezone(timezone_loc)
+    used = tz.localize(date, is_dst=False).utcoffset()
+    other = tz.localize(date, is_dst=True).utcoffset()
+    try:
+        tz.localize(date, is_dst=None)
+        state = "OK"
+    except pytz.exceptions.NonExistentTimeError:
+        state = "NONEXISTENT"
+    except pytz.exceptions.AmbiguousTimeError:
+        state = "AMBIGUOUS"
+    if state == "OK":
+        return {"birth_time_check": "OK", "utc_offset_used": _offset_str(used), "utc_offset_alternative": None}
+    if other == used:
+        # A skipped DAY (no daylight saving involved) has no second reading of the
+        # clock: pytz gives the same offset both ways. Report the offsets either
+        # side of the jump instead, so the alternative is real.
+        before = tz.localize(date - timedelta(days=2)).utcoffset()
+        after = tz.localize(date + timedelta(days=2)).utcoffset()
+        other = after if before == used else before
+    return {"birth_time_check": state, "utc_offset_used": _offset_str(used),
+            "utc_offset_alternative": _offset_str(other) if other != used else None}
